@@ -12,6 +12,20 @@ export function revisarImagen(file) {
   return "";
 }
 
+export async function subirVideo(userId, file) {
+  if (!file) return { ok: false, error: "Elige un video." };
+  if (!/^video\//.test(file.type)) return { ok: false, error: "Sube un video." };
+  if (file.size > 40 * 1024 * 1024) return { ok: false, error: "El video pasa de 40 MB." };
+  const limpio = file.name.replace(/[^\w.\-]+/g, "-").slice(-80) || "video.mp4";
+  const ruta = `${userId}/clases/${Date.now()}-${limpio}`;
+  const { error } = await supabase.storage.from("medios").upload(ruta, file, {
+    contentType: file.type || "video/mp4",
+    upsert: false,
+  });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, url: supabase.storage.from("medios").getPublicUrl(ruta).data.publicUrl };
+}
+
 export async function subirMedio(userId, file, nombre, campaignId) {
   const visible = String(nombre || nombreSugerido(file)).trim().slice(0, 80) || "Foto";
   const limpio = file.name.replace(/[^\w.\-]+/g, "-").slice(-80) || "archivo";

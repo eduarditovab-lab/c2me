@@ -5,6 +5,7 @@ import App from "./App";
 import { StoreProvider } from "./store";
 import "./styles.css";
 
+window.__c2m = "2026-12-04b";
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <StoreProvider>

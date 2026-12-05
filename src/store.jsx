@@ -275,11 +275,11 @@ export function StoreProvider({ children }) {
         whatsapp: campaign.whatsapp || "",
         estado: campaign.estado || "activa",
         pixel: campaign.pixel || "",
-        clarity: campaign.clarity || "",
         brevo: campaign.brevo || "",
         landing: campaign.landing || null,
-        encuesta: Array.isArray(campaign.encuesta) ? campaign.encuesta : [],
       };
+      if (campaign.clarity !== undefined) row.clarity = campaign.clarity || "";
+      if (Array.isArray(campaign.encuesta)) row.encuesta = campaign.encuesta;
       const query = campaign.id
         ? supabase.from("campanas").update(row).eq("id", campaign.id)
         : supabase.from("campanas").insert(row);

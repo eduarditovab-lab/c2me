@@ -11,7 +11,7 @@ export async function pedirIa(accion, body) {
     Authorization: `Bearer ${token}`,
     apikey: key,
   };
-  const payload = JSON.stringify({ accion, ...body });
+  const payload = JSON.stringify({ accion, token, ...body });
 
   if (url) {
     try {
@@ -27,10 +27,7 @@ export async function pedirIa(accion, body) {
   }
 
   if (!import.meta.env.DEV) {
-    return new Response(JSON.stringify({ error: "La IA no está publicada." }), {
-      status: 502,
-      headers: { "Content-Type": "application/json" },
-    });
+    return fetch("/api/ia.php", { method: "POST", headers, body: payload });
   }
 
   const local = accion === "chat" ? "ia" : accion;

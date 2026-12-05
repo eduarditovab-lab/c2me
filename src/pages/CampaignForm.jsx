@@ -60,7 +60,6 @@ const empty = {
   whatsapp: "",
   estado: "activa",
   pixel: "",
-  clarity: "",
   brevo: "",
   landing: null,
   paginas: paginasBase(),
@@ -136,7 +135,6 @@ function CampaignForm() {
         ...empty,
         ...existing,
         pixel: existing.pixel || "",
-        clarity: existing.clarity || "",
         brevo: existing.brevo || "",
         paginas: unirPaginas(existing.landing?.paginas),
       };
@@ -194,7 +192,7 @@ function CampaignForm() {
   if (id && !existing) {
     return (
       <div className="page">
-        <Back to="/app/campanas" label="Sitios" />
+        <Back to="/app/campanas" label="Campañas" />
         <div className="empty">
           <h2>No encontramos esa campaña</h2>
         </div>
@@ -205,7 +203,7 @@ function CampaignForm() {
   if (existing && user.rol === "cliente" && existing.userId !== user.id) {
     return (
       <div className="page">
-        <Back to="/app/campanas" label="Sitios" />
+        <Back to="/app/campanas" label="Campañas" />
         <div className="empty">
           <h2>Esta campaña no es tuya</h2>
         </div>
@@ -354,7 +352,6 @@ function CampaignForm() {
       estado: form.estado,
       visitas: form.visitas || 0,
       pixel: form.pixel || "",
-      clarity: form.clarity || "",
       brevo: form.brevo || "",
       landing,
     });
@@ -385,7 +382,7 @@ function CampaignForm() {
 
   return (
     <div className="page">
-      <Back to="/app/campanas" label="Sitios" />
+      <Back to="/app/campanas" label="Campañas" />
       <header className="page-head">
         <div>
           <p className="eyebrow">{existing ? t("editar") : t("nuevaCampana")}</p>
@@ -508,7 +505,7 @@ function CampaignForm() {
           </div>
           {form.landing?.imagenNota && <p className="muted">{form.landing.imagenNota}</p>}
           {form.landing?.titulo ? (
-            <div className="landing-frame">
+            <div className="landing-frame" style={form.landing?.fondo ? { background: form.landing.fondo } : undefined}>
               <Landing landing={form.landing} person={owner} whatsapp={form.whatsapp || owner.whatsapp}>
                 <div className="stack">
                   <label className="field">
@@ -607,10 +604,6 @@ function CampaignForm() {
             <label className="field">
               Pixel de esta campaña
               <input value={form.pixel || ""} onChange={(event) => set("pixel", event.target.value.replace(/\D/g, ""))} />
-            </label>
-            <label className="field">
-              Clarity
-              <input value={form.clarity || ""} onChange={(event) => set("clarity", event.target.value.replace(/[^a-zA-Z0-9]/g, ""))} />
             </label>
             <label className="field">
               Brevo

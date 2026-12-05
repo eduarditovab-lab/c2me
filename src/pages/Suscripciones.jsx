@@ -11,7 +11,7 @@ export default function Suscripciones() {
       <header className="page-head">
         <div>
           <h1>{t("suscripciones")}</h1>
-          <p className="muted">El cobro del plan se conecta cuando esté la pasarela. Hasta entonces, el plan lo cambia el administrador.</p>
+          <p className="muted">El precio es mensual e incluye crear y personalizar las landings del plan. El cobro lo activa el administrador.</p>
         </div>
       </header>
 
@@ -24,10 +24,26 @@ export default function Suscripciones() {
 
       <div className="plan-grid">
         {planesVisibles(user).map((plan) => (
-          <article key={plan.name} className={plan.name === user.membresia ? "plan on" : "plan"}>
-            <strong>{plan.price}</strong>
-            <p>{plan.detail}</p>
-            <span>{plan.name === user.membresia ? "Plan actual" : "Disponible al conectar pagos"}</span>
+          <article key={plan.name} className={plan.name === user.membresia ? "plan-offer on" : "plan-offer"}>
+            <div>
+              <h2>{plan.label}</h2>
+              <p className="plan-lead">{plan.description}</p>
+            </div>
+            <p className="plan-price">
+              <strong>{plan.amount}</strong>
+              {plan.period ? <span>{plan.period}</span> : null}
+            </p>
+            <span className={plan.name === user.membresia ? "btn primary" : "btn line"}>
+              {plan.name === user.membresia ? "Plan actual" : "Lo asigna el administrador"}
+            </span>
+            <ul className="plan-features">
+              {plan.features.map((item) => (
+                <li key={item.text} className={item.ok ? "si" : "no"}>
+                  <span className="plan-mark" aria-hidden="true">{item.ok ? "✓" : "–"}</span>
+                  {item.text}
+                </li>
+              ))}
+            </ul>
           </article>
         ))}
       </div>

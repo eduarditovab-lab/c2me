@@ -3,10 +3,11 @@ import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { Icon } from "../icons";
 import { useStore } from "../store";
-import { embedDe } from "../lib/video";
+import { embedDe, enlaceDe, estaPausada, conPausa } from "../lib/video";
+import { subirVideo } from "../lib/medios";
 
 const PLANES = [
-  { id: "basico", label: "Basic", detalle: "Lo primero: armar tu sitio y atender a tus contactos." },
+  { id: "basico", label: "Basic", detalle: "Lo primero: armar tu campaña y atender a tus contactos." },
   { id: "pro", label: "Pro", detalle: "Seguimiento, cierre y campañas que se repiten.", abre: "Pro o Premium" },
   { id: "premium", label: "Premium", detalle: "Todo lo anterior y las clases avanzadas.", abre: "Premium" },
 ];
@@ -23,6 +24,15 @@ function pide(plan) {
   if (plan === "premium") return 3;
   if (plan === "pro") return 2;
   return 1;
+}
+
+function Reproductor({ url, titulo, admin }) {
+  const embed = embedDe(url);
+  const directo = enlaceDe(url);
+  if (!admin && estaPausada(url)) return <div className="clase-vacio">Este video está en pausa.</div>;
+  if (embed) return <iframe className="clase-frame" src={embed} title={titulo} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />;
+  if (directo) return <video className="clase-frame" src={directo} controls />;
+  return <div className="clase-vacio">Pega un enlace de YouTube o Vimeo.</div>;
 }
 
 export default function Academy() {
@@ -46,6 +56,12 @@ export default function Academy() {
   });
   const [sala, setSala] = useState("");
   const [nota, setNota] = useState("");
+  const [videoArchivo, setVideoArchivo] = useState(null);
+  const [menu, setMenu] = useState("");
+  const [editando, setEditando] = useState(null);
+  const [nueva, setNueva] = useState(false);
+  const [creando, setCreando] = useState(false);
+  const [editandoCurso, setEditandoCurso] = useState(null);
 
   const cargar = async () => {
     const [cursosRes, modulosRes, leccionesRes, comentariosRes] = await Promise.all([
@@ -78,6 +94,7 @@ export default function Academy() {
       return;
     }
     setCursoForm({ nombre: "", descripcion: "", categoria: "Academia", plan: "basico" });
+    setCreando(false);
     cargar();
   };
 
@@ -106,11 +123,20 @@ export default function Academy() {
       }
       modulo = data;
     }
+    let videoUrl = leccionForm.videoUrl.trim();
+    if (videoArchivo) {
+      const subida = await subirVideo(user.id, videoArchivo);
+      if (!subida.ok) {
+        setError(subida.error || "No se pudo subir el video.");
+        return;
+      }
+      videoUrl = subida.url;
+    }
     const { error: fallo } = await supabase.from("lecciones").insert({
       modulo_id: modulo.id,
       nombre: leccionForm.nombre.trim(),
       descripcion: leccionForm.descripcion.trim(),
-      video_url: leccionForm.videoUrl.trim(),
+      video_url: videoUrl,
       duracion: leccionForm.duracion.trim(),
     });
     if (fallo) {
@@ -118,10 +144,112 @@ export default function Academy() {
       return;
     }
     setLeccionForm({ cursoId: leccionForm.cursoId, modulo: nombreModulo, nombre: "", descripcion: "", videoUrl: "", duracion: "" });
+    setVideoArchivo(null);
     cargar();
   };
 
+  const leccionesDe = (cursoItemId) => lecciones.filter((clase) => modulos.some((modulo) => modulo.curso_id === cursoItemId && modulo.id === clase.modulo_id));
+
+  const abrirEdicion = (item) => {
+    const clase = leccionesDe(item.id)[0];
+    setMenu("");
+    setVideoArchivo(null);
+    setError("");
+    setEditandoCurso({
+      id: item.id,
+      nombre: item.nombre,
+      descripcion: item.descripcion || "",
+      categoria: item.categoria || "Academia",
+      plan: item.plan || "basico",
+      leccionId: clase?.id || "",
+      videoUrl: enlaceDe(clase?.video_url),
+      duracion: clase?.duracion || "",
+      pausada: estaPausada(clase?.video_url),
+    });
+  };
+
+  const guardarCurso = async (event) => {
+    event.preventDefault();
+    if (!editandoCurso) return;
+    setError("");
+    let videoUrl = editandoCurso.videoUrl.trim();
+    if (videoArchivo) {
+      const subida = await subirVideo(user.id, videoArchivo);
+      if (!subida.ok) {
+        setError(subida.error || "No se pudo subir el video.");
+        return;
+      }
+      videoUrl = subida.url;
+    }
+    const { error: falloCurso } = await supabase
+      .from("cursos")
+      .update({
+        nombre: editandoCurso.nombre.trim(),
+        descripcion: editandoCurso.descripcion.trim(),
+        categoria: editandoCurso.categoria.trim() || "Academia",
+        plan: editandoCurso.plan,
+      })
+      .eq("id", editandoCurso.id);
+    if (falloCurso) {
+      setError("No se pudo guardar el curso.");
+      return;
+    }
+    const videoGuardado = conPausa(videoUrl, editandoCurso.pausada);
+    if (editandoCurso.leccionId) {
+      const { error: falloClase } = await supabase
+        .from("lecciones")
+        .update({
+          nombre: editandoCurso.nombre.trim(),
+          descripcion: editandoCurso.descripcion.trim(),
+          duracion: editandoCurso.duracion.trim(),
+          video_url: videoGuardado,
+        })
+        .eq("id", editandoCurso.leccionId);
+      if (falloClase) {
+        setError("No se pudo guardar el video.");
+        return;
+      }
+    } else if (videoUrl) {
+      const { data: modulo, error: falloModulo } = await supabase
+        .from("modulos")
+        .insert({ curso_id: editandoCurso.id, nombre: "Módulo", orden: 1 })
+        .select("*")
+        .single();
+      if (falloModulo) {
+        setError("No se pudo crear el módulo.");
+        return;
+      }
+      const { error: falloClase } = await supabase.from("lecciones").insert({
+        modulo_id: modulo.id,
+        nombre: editandoCurso.nombre.trim(),
+        descripcion: editandoCurso.descripcion.trim(),
+        video_url: videoGuardado,
+        duracion: editandoCurso.duracion.trim(),
+      });
+      if (falloClase) {
+        setError("No se pudo guardar el video.");
+        return;
+      }
+    }
+    setEditandoCurso(null);
+    setVideoArchivo(null);
+    cargar();
+  };
+
+  const pausarCurso = async (item) => {
+    setMenu("");
+    const clases = leccionesDe(item.id);
+    if (!clases.length) return;
+    const pausar = !clases.every((clase) => estaPausada(clase.video_url));
+    const resultados = await Promise.all(
+      clases.map((clase) => supabase.from("lecciones").update({ video_url: conPausa(clase.video_url, pausar) }).eq("id", clase.id)),
+    );
+    if (resultados.some((resultado) => resultado.error)) setError("No se pudo cambiar el estado del video.");
+    else cargar();
+  };
+
   const borrarCurso = async (id) => {
+    if (!window.confirm("¿Eliminar este curso y sus lecciones?")) return;
     await supabase.from("cursos").delete().eq("id", id);
     if (cursoId === id) {
       setCursoId("");
@@ -146,52 +274,91 @@ export default function Academy() {
     cargar();
   };
 
+  const pausarLeccion = async (item) => {
+    setMenu("");
+    const { error: fallo } = await supabase
+      .from("lecciones")
+      .update({ video_url: conPausa(item.video_url, !estaPausada(item.video_url)) })
+      .eq("id", item.id);
+    if (fallo) setError("No se pudo cambiar el estado del video.");
+    else cargar();
+  };
+
+  const borrarLeccion = async (item) => {
+    if (!window.confirm(`¿Eliminar «${item.nombre}»?`)) return;
+    setMenu("");
+    await supabase.from("lecciones").delete().eq("id", item.id);
+    if (leccionId === item.id) setLeccionId("");
+    cargar();
+  };
+
+  const guardarEdicion = async (event) => {
+    event.preventDefault();
+    if (!editando) return;
+    setError("");
+    let videoUrl = editando.videoUrl.trim();
+    if (videoArchivo) {
+      const subida = await subirVideo(user.id, videoArchivo);
+      if (!subida.ok) {
+        setError(subida.error || "No se pudo subir el video.");
+        return;
+      }
+      videoUrl = subida.url;
+    }
+    const { error: fallo } = await supabase
+      .from("lecciones")
+      .update({
+        nombre: editando.nombre.trim(),
+        descripcion: editando.descripcion.trim(),
+        duracion: editando.duracion.trim(),
+        video_url: conPausa(videoUrl, editando.pausada),
+      })
+      .eq("id", editando.id);
+    if (fallo) {
+      setError("No se pudo guardar la lección.");
+      return;
+    }
+    setEditando(null);
+    setVideoArchivo(null);
+    cargar();
+  };
+
   const curso = cursos.find((item) => item.id === cursoId);
   const abierto = curso && (admin || nivel(user) >= pide(curso.plan));
   const mods = modulos.filter((item) => item.curso_id === cursoId);
   const leccion = lecciones.find((item) => item.id === leccionId);
   const notas = comentarios.filter((item) => item.leccion_id === leccionId);
-  const video = embedDe(leccion?.video_url);
-  const lista = sala ? cursos.filter((item) => pide(item.plan) <= pide(sala)) : cursos;
+  const lista = sala ? cursos.filter((item) => item.plan === sala) : cursos;
+  const planActivo = PLANES.find((plan) => plan.id === sala);
+  const leccionesDelCurso = lecciones.filter((item) => mods.some((modulo) => modulo.id === item.modulo_id));
+  const visibles = leccionesDelCurso.filter((item) => admin || !estaPausada(item.video_url));
+
+  useEffect(() => {
+    if (!cursoId || leccionesDelCurso.some((item) => item.id === leccionId)) return;
+    setLeccionId(visibles[0]?.id || "");
+  }, [cursoId, leccionId, lecciones, modulos]);
 
   return (
     <div className="page">
       <header className="page-head">
         <div>
           <h1>Educación</h1>
-          <p className="muted">Elige Basic, Pro o Premium. El video es un enlace de YouTube o Vimeo.</p>
+          <p className="muted">Filtra por plan. El video puede ser un archivo o un enlace de YouTube o Vimeo.</p>
         </div>
+        {admin && (
+          <button type="button" className="btn primary" onClick={() => { setError(""); setCreando(true); }}>
+            Crear curso
+          </button>
+        )}
       </header>
 
-      <section className="plan-grid">
-        {PLANES.map((plan) => {
-          const abierto = admin || nivel(user) >= pide(plan.id);
-          return (
-            <article key={plan.id} className={["plan", sala === plan.id && "on", !abierto && "locked"].filter(Boolean).join(" ")}>
-              <h3>
-                {!abierto && <Icon name="lock" size={16} />}
-                {plan.label}
-              </h3>
-              <p>{plan.detalle}</p>
-              {abierto ? (
-                <button type="button" className="btn primary" onClick={() => setSala(sala === plan.id ? "" : plan.id)}>
-                  {sala === plan.id ? "Ver todo" : "Acceder"}
-                </button>
-              ) : (
-                <>
-                  <span>Se abre con el plan {plan.abre}.</span>
-                  <Link to="/app/suscripciones" className="btn line slim">Ver planes</Link>
-                </>
-              )}
-            </article>
-          );
-        })}
-      </section>
-
-      {admin && (
-        <section className="panel stack" id="nuevo-curso">
-          <h2>Nuevo curso</h2>
-          <form className="settings-grid" onSubmit={crearCurso}>
+      {admin && creando && (
+        <div className="cuenta-velo" onMouseDown={(event) => { if (event.target === event.currentTarget) setCreando(false); }}>
+          <form className="curso-dialog" role="dialog" aria-label="Crear curso" onSubmit={crearCurso}>
+            <div className="curso-dialog-head">
+              <h2>Nuevo curso</h2>
+              <button type="button" className="clase-gear" aria-label="Cerrar" onClick={() => setCreando(false)}>×</button>
+            </div>
             <label className="field">
               Nombre
               <input value={cursoForm.nombre} onChange={(event) => setCursoForm({ ...cursoForm, nombre: event.target.value })} required />
@@ -200,7 +367,7 @@ export default function Academy() {
               Categoría
               <input value={cursoForm.categoria} onChange={(event) => setCursoForm({ ...cursoForm, categoria: event.target.value })} />
             </label>
-            <label className="field wide">
+            <label className="field">
               Descripción
               <textarea rows={3} value={cursoForm.descripcion} onChange={(event) => setCursoForm({ ...cursoForm, descripcion: event.target.value })} />
             </label>
@@ -212,13 +379,64 @@ export default function Academy() {
                 ))}
               </select>
             </label>
-            <button className="btn primary" type="submit">Crear curso</button>
+            {error && <p className="form-error">{error}</p>}
+            <div className="actions">
+              <button className="btn line" type="button" onClick={() => setCreando(false)}>Cancelar</button>
+              <button className="btn primary" type="submit">Crear curso</button>
+            </div>
           </form>
-        </section>
+        </div>
       )}
 
-      {admin && cursos.length > 0 && (
-        <section className="panel stack">
+      {admin && editandoCurso && (
+        <div className="cuenta-velo" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditandoCurso(null); }}>
+          <form className="curso-dialog" role="dialog" aria-label="Editar curso" onSubmit={guardarCurso}>
+            <div className="curso-dialog-head">
+              <h2>Editar curso</h2>
+              <button type="button" className="clase-gear" aria-label="Cerrar" onClick={() => setEditandoCurso(null)}>×</button>
+            </div>
+            <label className="field">
+              Nombre
+              <input value={editandoCurso.nombre} onChange={(event) => setEditandoCurso({ ...editandoCurso, nombre: event.target.value })} required />
+            </label>
+            <label className="field">
+              Quién lo ve
+              <select value={editandoCurso.plan} onChange={(event) => setEditandoCurso({ ...editandoCurso, plan: event.target.value })}>
+                {PLANES.map((plan) => (
+                  <option key={plan.id} value={plan.id}>{plan.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              Enlace del video
+              <input value={editandoCurso.videoUrl} onChange={(event) => setEditandoCurso({ ...editandoCurso, videoUrl: event.target.value })} placeholder="https://www.youtube.com/watch?v=" />
+            </label>
+            {embedDe(editandoCurso.videoUrl) && (
+              <iframe className="clase-frame" src={embedDe(editandoCurso.videoUrl)} title="Vista del video" allowFullScreen />
+            )}
+            <label className="field">
+              O sube el archivo
+              <input type="file" accept="video/mp4,video/webm,video/quicktime" onChange={(event) => setVideoArchivo(event.target.files?.[0] || null)} />
+            </label>
+            <label className="field">
+              Duración
+              <input value={editandoCurso.duracion} onChange={(event) => setEditandoCurso({ ...editandoCurso, duracion: event.target.value })} placeholder="12 min" />
+            </label>
+            <label className="field">
+              Descripción
+              <textarea rows={3} value={editandoCurso.descripcion} onChange={(event) => setEditandoCurso({ ...editandoCurso, descripcion: event.target.value })} />
+            </label>
+            {error && <p className="form-error">{error}</p>}
+            <div className="actions">
+              <button className="btn line" type="button" onClick={() => setEditandoCurso(null)}>Cancelar</button>
+              <button className="btn primary" type="submit">Guardar</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {admin && nueva && (
+        <section className="panel stack" id="nueva-leccion">
           <h2>Nueva lección</h2>
           <form className="settings-grid" onSubmit={crearLeccion}>
             <label className="field">
@@ -243,8 +461,15 @@ export default function Academy() {
               <input value={leccionForm.duracion} onChange={(event) => setLeccionForm({ ...leccionForm, duracion: event.target.value })} placeholder="12 min" />
             </label>
             <label className="field wide">
-              Video
+              Enlace del video
               <input value={leccionForm.videoUrl} onChange={(event) => setLeccionForm({ ...leccionForm, videoUrl: event.target.value })} placeholder="https://www.youtube.com/watch?v=" />
+            </label>
+            {embedDe(leccionForm.videoUrl) && (
+              <iframe className="clase-frame" src={embedDe(leccionForm.videoUrl)} title="Vista del video" allowFullScreen />
+            )}
+            <label className="field wide">
+              O sube el archivo
+              <input type="file" accept="video/mp4,video/webm,video/quicktime" onChange={(event) => setVideoArchivo(event.target.files?.[0] || null)} />
             </label>
             <label className="field wide">
               Descripción
@@ -255,112 +480,212 @@ export default function Academy() {
         </section>
       )}
 
-      {error && <p className="form-error">{error}</p>}
+      {error && !creando && !editandoCurso && <p className="form-error">{error}</p>}
 
-      {lista.length === 0 ? (
-        <section className="panel blank">
-          <h2>Todavía no hay cursos</h2>
-          <p className="muted">Cuando se publique uno, aparece aquí según el plan.</p>
-          {admin && (
+      {!curso && (
+        <div className="tabs clase-tabs" role="tablist" aria-label="Filtrar por plan">
+          <button type="button" role="tab" aria-selected={!sala} className={!sala ? "on" : ""} onClick={() => setSala("")}>Todos</button>
+          {PLANES.map((plan) => (
             <button
+              key={plan.id}
               type="button"
-              className="btn primary slim"
-              onClick={() => document.getElementById("nuevo-curso")?.scrollIntoView({ behavior: "smooth" })}
+              role="tab"
+              aria-selected={sala === plan.id}
+              className={sala === plan.id ? "on" : ""}
+              onClick={() => setSala(plan.id)}
             >
-              Crear curso
+              {plan.label}
             </button>
-          )}
-        </section>
-      ) : (
-        <section className="sheet">
+          ))}
+        </div>
+      )}
+      {!curso && !admin && planActivo && nivel(user) < pide(planActivo.id) && (
+        <p className="muted">
+          Estos cursos se abren con el plan {planActivo.abre}. <Link to="/app/suscripciones">Ver planes</Link>
+        </p>
+      )}
+
+      {!curso ? (
+        lista.length === 0 ? (
+          <section className="panel blank">
+            <h2>{sala ? "No hay cursos en este plan" : "Todavía no hay cursos"}</h2>
+            <p className="muted">{sala ? "Prueba con otro plan." : "Cuando se publique uno, el video aparece aquí."}</p>
+          </section>
+        ) : (
+        <section className="clase-grid">
           {lista.map((item) => {
             const puede = admin || nivel(user) >= pide(item.plan);
+            const clases = leccionesDe(item.id);
+            const primera = clases[0];
+            const enPausa = clases.length > 0 && clases.every((clase) => estaPausada(clase.video_url));
+            const poster = embedDe(primera?.video_url).match(/youtube\.com\/embed\/([\w-]+)/);
             return (
-              <div className="sheet-row course-row" key={item.id}>
-                <button
-                  type="button"
-                  className="btn line"
-                  disabled={!puede}
-                  onClick={() => {
-                    setCursoId(item.id);
-                    setLeccionId("");
-                  }}
-                >
-                  {item.nombre}
-                </button>
-                <span>{puede ? item.categoria || "Academia" : "No disponible en tu plan"}</span>
-                {admin && (
-                  <button type="button" className="btn line slim" onClick={() => borrarCurso(item.id)}>
-                    Eliminar
+              <article className={puede ? "clase-card" : "clase-card locked"} key={item.id}>
+                <div className="clase-portada-wrap">
+                  <button
+                    type="button"
+                    className="clase-portada"
+                    disabled={!puede}
+                    onClick={() => {
+                      setCursoId(item.id);
+                      setLeccionId("");
+                      setEditando(null);
+                    }}
+                  >
+                    {poster ? <img src={`https://i.ytimg.com/vi/${poster[1]}/hqdefault.jpg`} alt="" /> : <span>▶</span>}
                   </button>
-                )}
-              </div>
+                  {enPausa && <span className="clase-badge">En pausa</span>}
+                </div>
+                <div className="clase-card-meta">
+                  <div>
+                    <strong>{item.nombre}</strong>
+                    <small>{puede ? item.categoria || "Academia" : "No disponible en tu plan"}</small>
+                  </div>
+                  {admin && (
+                    <div className="clase-menu">
+                      <button type="button" className="clase-gear" aria-label={`Opciones de ${item.nombre}`} onClick={() => setMenu(menu === item.id ? "" : item.id)}>
+                        <Icon name="settings" size={16} />
+                      </button>
+                      {menu === item.id && (
+                        <div className="clase-drop">
+                          <button type="button" onClick={() => abrirEdicion(item)}>Editar</button>
+                          {clases.length > 0 && (
+                            <button type="button" onClick={() => pausarCurso(item)}>{enPausa ? "Activar" : "Pausar"}</button>
+                          )}
+                          <button type="button" className="peligro" onClick={() => { setMenu(""); borrarCurso(item.id); }}>Eliminar</button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </article>
             );
           })}
         </section>
-      )}
-
-      {curso && abierto && (
-        <section className="panel stack">
-          <h2>{curso.nombre}</h2>
-          {curso.descripcion && <p className="muted">{curso.descripcion}</p>}
-          {mods.length === 0 && <p className="muted">Este curso todavía no tiene lecciones.</p>}
-          {mods.map((modulo) => (
-            <div className="stack tight" key={modulo.id}>
-              <strong>{modulo.nombre}</strong>
-              {lecciones
-                .filter((item) => item.modulo_id === modulo.id)
-                .map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={item.id === leccionId ? "btn primary" : "btn line"}
-                    onClick={() => setLeccionId(item.id)}
-                  >
-                    {item.nombre}
-                    {item.duracion ? ` · ${item.duracion}` : ""}
+        )
+      ) : abierto && (
+        <section className="clase-sala">
+          <div className="clase-player">
+            <button type="button" className="btn line slim" onClick={() => { setCursoId(""); setLeccionId(""); setEditando(null); }}>Volver</button>
+            <Reproductor url={leccion?.video_url || ""} titulo={leccion?.nombre || curso.nombre} admin={admin} />
+            <div className="clase-titulo">
+              <div>
+                <h2>{leccion?.nombre || curso.nombre}</h2>
+                <p className="muted">{curso.nombre}{leccion?.duracion ? ` · ${leccion.duracion}` : ""}{estaPausada(leccion?.video_url) ? " · En pausa" : ""}</p>
+              </div>
+              {admin && leccion && (
+                <div className="clase-menu">
+                  <button type="button" className="clase-gear" aria-label="Opciones del video" onClick={() => setMenu(menu === leccion.id ? "" : leccion.id)}>
+                    <Icon name="settings" size={16} />
                   </button>
-                ))}
+                  {menu === leccion.id && (
+                    <div className="clase-drop">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenu("");
+                          setEditando({
+                            id: leccion.id,
+                            nombre: leccion.nombre,
+                            descripcion: leccion.descripcion || "",
+                            duracion: leccion.duracion || "",
+                            videoUrl: enlaceDe(leccion.video_url),
+                            pausada: estaPausada(leccion.video_url),
+                          });
+                        }}
+                      >
+                        Editar
+                      </button>
+                      <button type="button" onClick={() => pausarLeccion(leccion)}>{estaPausada(leccion.video_url) ? "Activar" : "Pausar"}</button>
+                      <button type="button" className="peligro" onClick={() => borrarLeccion(leccion)}>Eliminar</button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-          ))}
-        </section>
-      )}
-
-      {leccion && abierto && (
-        <section className="panel stack">
-          <h2>{leccion.nombre}</h2>
-          {leccion.descripcion && <p>{leccion.descripcion}</p>}
-          {video ? (
-            <iframe className="home-video" src={video} title={leccion.nombre} allowFullScreen />
-          ) : (
-            leccion.video_url && <p className="muted">El enlace del video no es de YouTube ni de Vimeo.</p>
-          )}
-          <div className="stack tight">
-            {notas.map((item) => (
-              <p key={item.id}>
-                {item.texto}
-                {admin && (
-                  <button
-                    type="button"
-                    className="btn line slim"
-                    onClick={async () => {
-                      await supabase.from("comentarios").update({ estado: item.estado === "visible" ? "oculto" : "visible" }).eq("id", item.id);
-                      cargar();
-                    }}
-                  >
-                    {item.estado === "visible" ? "Ocultar" : "Mostrar"}
-                  </button>
-                )}
-              </p>
-            ))}
+            {leccion?.descripcion && !editando && <p>{leccion.descripcion}</p>}
+            {admin && editando?.id === leccion?.id && (
+              <form className="stack" onSubmit={guardarEdicion}>
+                <label className="field">
+                  Nombre
+                  <input value={editando.nombre} onChange={(event) => setEditando({ ...editando, nombre: event.target.value })} required />
+                </label>
+                <label className="field">
+                  Enlace
+                  <input value={editando.videoUrl} onChange={(event) => setEditando({ ...editando, videoUrl: event.target.value })} placeholder="https://www.youtube.com/watch?v=" />
+                </label>
+                {embedDe(editando.videoUrl) && <iframe className="clase-frame" src={embedDe(editando.videoUrl)} title="Vista del video" allowFullScreen />}
+                <label className="field">
+                  Duración
+                  <input value={editando.duracion} onChange={(event) => setEditando({ ...editando, duracion: event.target.value })} />
+                </label>
+                <label className="field">
+                  Descripción
+                  <textarea rows={2} value={editando.descripcion} onChange={(event) => setEditando({ ...editando, descripcion: event.target.value })} />
+                </label>
+                <div className="actions">
+                  <button className="btn primary slim" type="submit">Guardar</button>
+                  <button className="btn line slim" type="button" onClick={() => setEditando(null)}>Cancelar</button>
+                </div>
+              </form>
+            )}
+            <div className="stack tight">
+              {notas.filter((item) => admin || item.estado === "visible").map((item) => (
+                <p key={item.id}>
+                  {item.texto}
+                  {admin && (
+                    <button
+                      type="button"
+                      className="btn line slim"
+                      onClick={async () => {
+                        await supabase.from("comentarios").update({ estado: item.estado === "visible" ? "oculto" : "visible" }).eq("id", item.id);
+                        cargar();
+                      }}
+                    >
+                      {item.estado === "visible" ? "Ocultar" : "Mostrar"}
+                    </button>
+                  )}
+                </p>
+              ))}
+            </div>
+            <form className="stack" onSubmit={publicarNota}>
+              <label className="field">
+                Comentario
+                <textarea rows={2} value={nota} onChange={(event) => setNota(event.target.value)} />
+              </label>
+              <button className="btn line slim" type="submit">Publicar</button>
+            </form>
           </div>
-          <form className="stack" onSubmit={publicarNota}>
-            <label className="field">
-              Comentario
-              <textarea rows={3} value={nota} onChange={(event) => setNota(event.target.value)} />
-            </label>
-            <button className="btn line" type="submit">Publicar</button>
-          </form>
+          <aside className="clase-lista">
+            <div className="clase-lista-head">
+              <strong>{curso.nombre}</strong>
+              {admin && (
+                <button type="button" className="btn line slim" onClick={() => { setNueva(true); setLeccionForm({ ...leccionForm, cursoId: curso.id }); }}>
+                  Agregar
+                </button>
+              )}
+            </div>
+            {curso.descripcion && <p className="muted">{curso.descripcion}</p>}
+            {mods.map((modulo) => (
+              <div key={modulo.id} className="stack tight">
+                <span className="clase-modulo">{modulo.nombre}</span>
+                {lecciones
+                  .filter((item) => item.modulo_id === modulo.id && (admin || !estaPausada(item.video_url)))
+                  .map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={item.id === leccionId ? "clase-item on" : "clase-item"}
+                      onClick={() => { setLeccionId(item.id); setEditando(null); }}
+                    >
+                      <span>{item.nombre}</span>
+                      <small>{estaPausada(item.video_url) ? "En pausa" : item.duracion}</small>
+                    </button>
+                  ))}
+              </div>
+            ))}
+            {leccionesDelCurso.length === 0 && <p className="muted">Este curso todavía no tiene lecciones.</p>}
+          </aside>
         </section>
       )}
     </div>

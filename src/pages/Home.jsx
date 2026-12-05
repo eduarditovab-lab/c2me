@@ -4,7 +4,12 @@ import { supabase } from "../lib/supabase";
 import { demoDaysLeft, useStore } from "../store";
 import { Icon } from "../icons";
 import { moneda } from "../lib/moneda";
+import { formatoTokens, tokensGastados, topeTokens } from "../lib/planes";
 import { embedDe } from "../lib/video";
+import Linea, { serieDe } from "../lib/Linea";
+import { LandingsDeUsuario, TokensDe, planCorto } from "./Users";
+
+const VIDEO_INICIO = "https://www.youtube.com/watch?v=rryQmSdWW6g";
 
 const RANGES = [
   { id: "7", label: "Últimos 7 días", days: 7 },
@@ -54,10 +59,68 @@ function Donut({ value }) {
   );
 }
 
+function PanelContactos({ leads }) {
+  const recientes = [...leads].sort((a, b) => new Date(b.fecha) - new Date(a.fecha)).slice(0, 8);
+  return (
+    <section className="panel tablero-contactos">
+      <div className="panel-head">
+        <h2>Contactos</h2>
+        <Link to="/app/leads">Ver todos</Link>
+      </div>
+      {recientes.length === 0 ? (
+        <p className="muted">Cuando alguien deje sus datos, aparece aquí.</p>
+      ) : (
+        <div className="stack tight">
+          {recientes.map((lead) => (
+            <Link key={lead.id} to={`/app/leads/${lead.id}`} className="tablero-contacto">
+              <strong>{lead.nombre}</strong>
+              <span>{new Date(lead.fecha).toLocaleDateString("es-CR")}</span>
+              <em className={lead.estado}>{lead.estado}</em>
+            </Link>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function AdminCuentas({ gente, campaigns }) {
+  const [busca, setBusca] = useState("");
+  const texto = busca.trim().toLowerCase();
+  const lista = texto
+    ? gente.filter((person) => `${person.nombre} ${person.username} ${person.correo} ${person.membresia}`.toLowerCase().includes(texto))
+    : gente;
+
+  return (
+    <section className="stack">
+      <label className="proyecto-search">
+        <Icon name="search" size={16} />
+        <input value={busca} onChange={(event) => setBusca(event.target.value)} placeholder="Buscar cuenta" aria-label="Buscar cuenta" />
+      </label>
+      {lista.length === 0 && <p className="muted">Ninguna cuenta coincide.</p>}
+      {lista.map((person) => {
+        const total = campaigns.filter((item) => item.userId === person.id && item.landing?.titulo).length;
+        return (
+          <article className="panel admin-cuenta" key={person.id}>
+            <div>
+              <strong>{person.nombre}</strong>
+              <p className="muted">@{person.username}{person.correo ? ` · ${person.correo}` : ""}</p>
+            <TokensDe person={person} campaigns={campaigns} />
+            </div>
+            <span className="pill">{planCorto(person.membresia)}</span>
+            <span className="muted">{total} {total === 1 ? "landing" : "landings"}</span>
+            <LandingsDeUsuario personId={person.id} campaigns={campaigns} />
+          </article>
+        );
+      })}
+    </section>
+  );
+}
+
 export default function Home() {
-  const { user, campaignsFor, leadsFor } = useStore();
+  const { user, campaignsFor, leadsFor, db } = useStore();
   const [range, setRange] = useState("30");
-  const [video, setVideo] = useState("");
+  const [video, setVideo] = useState(VIDEO_INICIO);
   const [cuentas, setCuentas] = useState(0);
   const [videoGuardado, setVideoGuardado] = useState(false);
   const [referidos, setReferidos] = useState(0);
@@ -68,7 +131,7 @@ export default function Home() {
       .select("valor")
       .eq("clave", "video_inicio")
       .maybeSingle()
-      .then(({ data }) => setVideo(data?.valor || ""));
+      .then(({ data }) => setVideo(data?.valor?.trim() || VIDEO_INICIO));
     if (user.rol === "admin") {
       supabase
         .from("perfiles")
@@ -117,32 +180,87 @@ export default function Home() {
   const conversion = leads.length ? Math.round((closed / leads.length) * 100) : 0;
 
   const funnel = [
-    { label: "Visitas a tus sitios", value: visits },
+    { label: "Visitas a tus campañas", value: visits },
     { label: "Dejaron sus datos", value: leads.length },
     { label: "Ya contactados", value: (counts.contactado || 0) + closed },
     { label: "Cerrados", value: closed },
   ];
   const funnelTop = Math.max(1, ...funnel.map((step) => step.value));
   const stageTop = Math.max(1, ...STAGES.map((stage) => counts[stage.id] || 0));
-  const recientes = [...leads].sort((a, b) => new Date(b.fecha) - new Date(a.fecha)).slice(0, 5);
   const propias = campaigns.filter((item) => item.userId === user.id);
+  const gastadoTokens = tokensGastados(campaigns, user.id);
+  const cupoTokens = topeTokens(user);
   const nuevos = allLeads.filter((lead) => lead.estado === "nuevo").length;
+  const saludo = String(user.nombre || "").trim().split(" ")[0] || "hola";
+  const videoListo = embedDe(video);
   const paso = user.rol === "admin" || user.rol === "soporte"
     ? null
     : propias.length === 0
-      ? { titulo: "Crea tu primer sitio", texto: "Es la página donde la gente deja sus datos.", to: "/app/campanas/nueva", boton: "Crear sitio" }
+      ? { titulo: "Crea tu primera campaña", texto: "Cuéntale a la IA qué ofreces. La página y el enlace se guardan en Campañas.", to: "/app/chat?nueva=1", boton: "Nueva campaña" }
       : allLeads.length === 0
-        ? { titulo: "Comparte tu enlace", texto: `Tu sitio está en /c/${propias[0].slug}. Cuando alguien deje sus datos, aparece aquí.`, to: `/c/${propias[0].slug}`, boton: "Ver mi sitio", afuera: true }
+        ? { titulo: "Comparte tu enlace", texto: `Tu campaña está en /c/${propias[0].slug}. Cuando alguien deje sus datos, aparece aquí.`, to: `/c/${propias[0].slug}`, boton: "Ver mi campaña", afuera: true }
         : nuevos > 0
           ? { titulo: `Tienes ${nuevos} ${nuevos === 1 ? "contacto nuevo" : "contactos nuevos"}`, texto: "Escríbeles y márcalos como contactados.", to: "/app/leads", boton: "Ver contactos" }
           : null;
 
+  if (user.rol === "admin") {
+    const gente = [...db.users].sort((a, b) => String(a.nombre || "").localeCompare(String(b.nombre || ""), "es"));
+    return (
+      <div className="page tablero">
+        <header className="tablero-hero">
+          <div>
+            <p className="tablero-kicker">Administrador</p>
+            <h1>Cuentas</h1>
+            <p className="muted">{gente.length} registradas</p>
+          </div>
+        </header>
+        <section className="tablero-mosaico">
+          <article className="tablero-pantalla" id="video-inicio">
+            <div className="tablero-pantalla-top">
+              <span>Video de inicio</span>
+              <span>{cuentas} cuentas</span>
+            </div>
+            <div className="tablero-marco">
+              {videoListo ? (
+                <iframe className="home-video" src={videoListo} title="Video de inicio" allowFullScreen />
+              ) : (
+                <div className="tablero-sin-video">Todavía no hay video de inicio.</div>
+              )}
+            </div>
+            <form className="stack" onSubmit={guardarVideo}>
+              <label className="field">
+                Editar video
+                <input value={video} onChange={(event) => setVideo(event.target.value)} placeholder="https://www.youtube.com/watch?v=" />
+              </label>
+              {videoGuardado && <p className="muted">Guardado.</p>}
+              <button className="btn line" type="submit">Guardar video</button>
+            </form>
+          </article>
+          <PanelContactos leads={allLeads} />
+        </section>
+        <AdminCuentas gente={gente} campaigns={db.campaigns} />
+      </div>
+    );
+  }
+
   return (
-    <div className="page">
-      <header className="page-head">
+    <div className="page tablero">
+      <header className="tablero-hero">
         <div>
-          <h1>Tablero</h1>
-          <p className="muted">{activeRange.label}</p>
+          <p className="tablero-kicker">Tablero</p>
+          <h1>Hola, {saludo}</h1>
+          <p className="token-count" title="Cupo del plan y tokens gastados">
+            {cupoTokens != null ? `${formatoTokens(cupoTokens)} / ${formatoTokens(gastadoTokens)} tokens` : `${formatoTokens(gastadoTokens)} tokens`}
+          </p>
+          <div className="account-line">
+            {planNombre && <span className="pill">{planNombre}</span>}
+            {diasDemo !== null && (
+              <span className={diasDemo === 0 ? "pill danger" : "pill warn"}>
+                {diasDemo === 0 ? "Demo finalizada" : `${diasDemo} días de prueba`}
+              </span>
+            )}
+            <span className="pill">{referidos} {referidos === 1 ? "referido" : "referidos"}</span>
+          </div>
         </div>
         <div className="head-tools">
           <label className="range">
@@ -155,9 +273,9 @@ export default function Home() {
               ))}
             </select>
           </label>
-          <Link to="/app/campanas/nueva" className="btn primary slim">
+          <Link to="/app/chat?nueva=1" className="btn primary slim">
             <Icon name="plus" size={16} />
-            Nuevo
+            Nueva campaña
           </Link>
         </div>
       </header>
@@ -177,46 +295,32 @@ export default function Home() {
         </section>
       )}
 
-      <section className="panel stack" id="video-inicio">
-        <div className="panel-head">
-          <h2>Inicio</h2>
-          {user.rol === "admin" ? (
-            <span className="muted">{cuentas} cuentas</span>
-          ) : (
-            <span className="muted">{user.codigo || ""}</span>
-          )}
-        </div>
-        {user.rol !== "admin" && (
-          <div className="account-line">
-            {planNombre && <span className="pill">{planNombre}</span>}
-            {diasDemo !== null && (
-              <span className={diasDemo === 0 ? "pill danger" : "pill warn"}>
-                {diasDemo === 0 ? "Demo finalizada" : `${diasDemo} días de prueba`}
-              </span>
-            )}
-            <span className="pill">
-              {allLeads.length} {allLeads.length === 1 ? "contacto" : "contactos"}
-            </span>
-            <span className="pill">
-              {referidos} {referidos === 1 ? "referido" : "referidos"}
-            </span>
+      <section className="tablero-mosaico">
+        <article className="tablero-pantalla" id="video-inicio">
+          <div className="tablero-pantalla-top">
+            <span>Video de inicio</span>
+            <span>{user.rol === "admin" ? `${cuentas} cuentas` : user.codigo || activeRange.label}</span>
           </div>
-        )}
-        {embedDe(video) ? (
-          <iframe className="home-video" src={embedDe(video)} title="Video de inicio" allowFullScreen />
-        ) : (
-          <p className="muted">Todavía no hay video de inicio.</p>
-        )}
-        {user.rol === "admin" && (
-          <form className="stack" onSubmit={guardarVideo}>
-            <label className="field">
-              Enlace de YouTube o Vimeo
-              <input value={video} onChange={(event) => setVideo(event.target.value)} placeholder="https://" />
-            </label>
-            {videoGuardado && <p className="muted">Guardado.</p>}
-            <button className="btn line" type="submit">Guardar video</button>
-          </form>
-        )}
+          <div className="tablero-marco">
+            {videoListo ? (
+              <iframe className="home-video" src={videoListo} title="Video de inicio" allowFullScreen />
+            ) : (
+              <div className="tablero-sin-video">Todavía no hay video de inicio.</div>
+            )}
+          </div>
+          {user.rol === "admin" && (
+            <form className="stack" onSubmit={guardarVideo}>
+              <label className="field">
+                Editar video
+                <input value={video} onChange={(event) => setVideo(event.target.value)} placeholder="https://www.youtube.com/watch?v=" />
+              </label>
+              {videoGuardado && <p className="muted">Guardado.</p>}
+              <button className="btn line" type="submit">Guardar video</button>
+            </form>
+          )}
+        </article>
+
+        <PanelContactos leads={leads} />
       </section>
 
       {user.rol === "admin" && (
@@ -243,6 +347,8 @@ export default function Home() {
           </Link>
         </div>
       )}
+
+      <Linea puntos={serieDe(leads, activeRange.days || 30)} titulo="Contactos por día" />
 
       <section className="dash-top">
         <article className="panel">
@@ -271,14 +377,6 @@ export default function Home() {
         </article>
 
         <article className="panel metric">
-          <h2>Valor</h2>
-          <strong>{moneda(vendido)}</strong>
-          <small>
-            {closed} {closed === 1 ? "venta cerrada" : "ventas cerradas"}
-          </small>
-        </article>
-
-        <article className="panel metric">
           <h2>Conversión</h2>
           <Donut value={conversion} />
           <small>
@@ -287,54 +385,21 @@ export default function Home() {
         </article>
       </section>
 
-      <div className="dash-split">
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Embudo</h2>
-            <span className="muted">{visits} visitas</span>
-          </div>
-          <div className="funnel">
-            {funnel.map((step) => (
-              <div className="funnel-step" key={step.label}>
-                <span className="funnel-label">{step.label}</span>
-                <div className="funnel-track">
-                  <span style={{ width: `${Math.max(4, (step.value / funnelTop) * 100)}%` }}>{step.value}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Etapas</h2>
-            <span className="muted">{leads.length}</span>
-          </div>
-          <div className="stage-list">
-            {STAGES.map((stage) => (
-              <div key={stage.id} className={`stage-${stage.id}`}>
-                <strong>{counts[stage.id] || 0}</strong>
-                <span>{stage.label}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-      </div>
-
-      <section className="sheet">
-        <div className="sheet-head cols-3">
-          <span>Contactos recientes</span>
-          <span>Fecha</span>
-          <span>Estado</span>
+      <section className="panel">
+        <div className="panel-head">
+          <h2>Embudo</h2>
+          <span className="muted">{visits} visitas</span>
         </div>
-        {recientes.map((lead) => (
-          <Link key={lead.id} to={`/app/leads/${lead.id}`} className="sheet-row cols-3">
-            <strong>{lead.nombre}</strong>
-            <span>{new Date(lead.fecha).toLocaleDateString("es-CR")}</span>
-            <span className={lead.estado}>{lead.estado}</span>
-          </Link>
-        ))}
-        {recientes.length === 0 && <p className="sheet-empty">Cuando alguien deje sus datos, aparece aquí.</p>}
+        <div className="funnel">
+          {funnel.map((step) => (
+            <div className="funnel-step" key={step.label}>
+              <span className="funnel-label">{step.label}</span>
+              <div className="funnel-track">
+                <span style={{ width: `${Math.max(4, (step.value / funnelTop) * 100)}%` }}>{step.value}</span>
+              </div>
+            </div>
+          ))}
+        </div>
       </section>
     </div>
   );

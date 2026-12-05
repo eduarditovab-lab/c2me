@@ -3,8 +3,10 @@ import { Link, useParams } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useStore } from "../store";
 import PhoneCard from "./PhoneCard";
-import Landing from "./Landing";
+import Landing, { fondoPagina } from "./Landing";
+import FormularioLanding from "./FormularioLanding";
 import { embedDe } from "../lib/video";
+import { instalarMedicion } from "../lib/medicion";
 
 function PaginasPublicas({ paginas, tipo }) {
   if (!paginas) return null;
@@ -65,8 +67,10 @@ export default function PublicPage() {
   const { addLead } = useStore();
   const [page, setPage] = useState(null);
   const [status, setStatus] = useState("loading");
-  const [form, setForm] = useState({ nombre: "", correo: "", telefono: "" });
-  const [respuestas, setRespuestas] = useState({});
+  const [form, setForm] = useState({ nombre: "", correo: "", telefono: "", mensaje: "", pais: "", privacidad: false });
+  const [cookiesOk, setCookiesOk] = useState(() => {
+    try { return localStorage.getItem("c2m-cookies") === "si"; } catch { return false; }
+  });
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
 
@@ -99,21 +103,56 @@ export default function PublicPage() {
   }, [page]);
 
   useEffect(() => {
-    const pixel = String(page?.campaign?.pixel || page?.person?.pixel || "").replace(/\D/g, "");
-    if (pixel.length >= 5 && !document.getElementById("c2m-pixel")) {
-      const script = document.createElement("script");
-      script.id = "c2m-pixel";
-      script.text = `!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','${pixel}');fbq('track','PageView');`;
-      document.head.appendChild(script);
+    const alCambio = () => {
+      try { setCookiesOk(localStorage.getItem("c2m-cookies") === "si"); } catch { setCookiesOk(false); }
+    };
+    window.addEventListener("c2m-cookies", alCambio);
+    return () => window.removeEventListener("c2m-cookies", alCambio);
+  }, []);
+
+  useEffect(() => {
+    const landingLista = page?.campaign?.landing;
+    if (!landingLista?.titulo) return undefined;
+    const tituloPrevio = document.title;
+    document.title = landingLista.titulo;
+    const descripcion = landingLista.subtitulo || "";
+    let meta = document.querySelector('meta[name="description"]');
+    const creada = !meta;
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.setAttribute("name", "description");
+      document.head.appendChild(meta);
     }
-    const clarity = String(page?.campaign?.clarity || "").replace(/[^a-zA-Z0-9]/g, "");
-    if (clarity.length >= 4 && !document.getElementById("c2m-clarity")) {
-      const script = document.createElement("script");
-      script.id = "c2m-clarity";
-      script.text = `(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y)})(window, document, "clarity", "script", "${clarity}");`;
-      document.head.appendChild(script);
-    }
+    const descripcionPrevia = meta.getAttribute("content") || "";
+    if (descripcion) meta.setAttribute("content", descripcion);
+    return () => {
+      document.title = tituloPrevio;
+      if (creada) meta.remove();
+      else meta.setAttribute("content", descripcionPrevia);
+    };
   }, [page]);
+
+  useEffect(() => {
+    const landingLista = page?.campaign?.landing;
+    const pideCookies = Boolean(landingLista?.extras?.cookies);
+    if (pideCookies && !cookiesOk) return undefined;
+    instalarMedicion({
+      pixel: page?.campaign?.pixel || page?.person?.pixel || "",
+      brevo: page?.campaign?.brevo || "",
+    });
+    const medicion = String(landingLista?.extras?.medicion || "");
+    if (/^G-[A-Z0-9]{4,}$/.test(medicion) && !document.getElementById("c2m-ga")) {
+      const carga = document.createElement("script");
+      carga.id = "c2m-ga";
+      carga.async = true;
+      carga.src = `https://www.googletagmanager.com/gtag/js?id=${medicion}`;
+      document.head.appendChild(carga);
+      const inline = document.createElement("script");
+      inline.id = "c2m-ga-inline";
+      inline.text = `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${medicion}');`;
+      document.head.appendChild(inline);
+    }
+  }, [page, cookiesOk]);
 
   if (status === "loading") {
     return (
@@ -134,32 +173,39 @@ export default function PublicPage() {
 
   const { person, campaign } = page;
   const landing = campaign?.landing;
-  const encuesta = Array.isArray(campaign?.encuesta) ? campaign.encuesta.filter((item) => item?.texto) : [];
   const profile = campaign
     ? { ...person, titular: campaign.titular || person.titular, whatsapp: campaign.whatsapp || person.whatsapp }
     : person;
 
   const submit = async (event) => {
     event.preventDefault();
-    if (!form.nombre.trim() || !form.correo.trim() || !form.telefono.trim()) {
-      setError("Completa nombre, correo y teléfono.");
+    const tipo = landing?.extras?.formulario || "contacto";
+    const soloCorreo = tipo === "newsletter" || tipo === "descarga";
+    const nombre = form.nombre.trim() || (soloCorreo ? form.correo.split("@")[0] : "");
+    const telefono = form.telefono.trim() || (soloCorreo ? "sin teléfono" : "");
+    if (!nombre || !form.correo.trim() || !telefono) {
+      setError(soloCorreo ? "Escribe un correo." : "Completa nombre, correo y teléfono.");
+      return;
+    }
+    if (landing?.extras?.privacidad && !form.privacidad) {
+      setError("Acepta el uso de tus datos para continuar.");
       return;
     }
     if (!campaign) {
       setError("Esta tarjeta todavía no tiene una campaña activa.");
       return;
     }
-    const contestadas = {};
-    encuesta.forEach((pregunta) => {
-      const valor = String(respuestas[pregunta.id] || "").trim();
-      if (valor) contestadas[pregunta.texto] = valor.slice(0, 1000);
-    });
     const result = await addLead({
       campaignId: campaign.id,
-      nombre: form.nombre.trim(),
+      nombre,
       correo: form.correo.trim(),
-      telefono: form.telefono.trim(),
-      respuestas: contestadas,
+      telefono,
+      respuestas: {
+        mensaje: form.mensaje.trim(),
+        pais: form.pais,
+        origen: "landing",
+        formulario: tipo,
+      },
     });
     if (!result.ok) {
       setError("No se pudo enviar. Intenta de nuevo.");
@@ -169,78 +215,22 @@ export default function PublicPage() {
     setDone(true);
   };
 
-  const formulario = done ? (
-    <div className="thanks">
-      <strong>Listo, {form.nombre.split(" ")[0]}.</strong>
-      <p>{person.nombre.split(" ")[0]} ya tiene tus datos.</p>
-    </div>
-  ) : (
-    <form className="stack" onSubmit={submit}>
-      <label className="field">
-        <span>Nombre</span>
-        <input value={form.nombre} onChange={(event) => setForm({ ...form, nombre: event.target.value })} />
-      </label>
-      <label className="field">
-        <span>Correo</span>
-        <input
-          type="email"
-          value={form.correo}
-          onChange={(event) => setForm({ ...form, correo: event.target.value })}
-        />
-      </label>
-      <label className="field">
-        <span>Teléfono</span>
-        <input
-          inputMode="tel"
-          value={form.telefono}
-          onChange={(event) => setForm({ ...form, telefono: event.target.value })}
-        />
-      </label>
-      {encuesta.map((pregunta) => {
-        const valor = respuestas[pregunta.id] || "";
-        const poner = (nuevo) => setRespuestas((prev) => ({ ...prev, [pregunta.id]: nuevo }));
-        const opciones = pregunta.tipo === "sino"
-          ? ["Sí", "No"]
-          : String(pregunta.opciones || "").split(",").map((item) => item.trim()).filter(Boolean);
-        if (pregunta.tipo === "sino" || pregunta.tipo === "opciones") {
-          return (
-            <fieldset className="field survey-choice" key={pregunta.id}>
-              <legend>{pregunta.texto}</legend>
-              <div className="survey-options">
-                {opciones.map((opcion) => (
-                  <label key={opcion} className={valor === opcion ? "on" : ""}>
-                    <input
-                      type="radio"
-                      name={pregunta.id}
-                      value={opcion}
-                      checked={valor === opcion}
-                      onChange={() => poner(opcion)}
-                    />
-                    {opcion}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          );
-        }
-        return (
-          <label className="field" key={pregunta.id}>
-            <span>{pregunta.texto}</span>
-            <input value={valor} maxLength={1000} onChange={(event) => poner(event.target.value)} />
-          </label>
-        );
-      })}
-      {error && <p className="form-error">{error}</p>}
-      {campaign?.estado === "pausada" && <p className="form-error">Esta campaña está en pausa.</p>}
-      <button className="btn primary" type="submit" disabled={campaign?.estado === "pausada"}>
-        {landing?.cta || "Quiero que me contacten"}
-      </button>
-    </form>
+  const formulario = (
+    <FormularioLanding
+      landing={landing}
+      value={form}
+      onChange={setForm}
+      onSubmit={submit}
+      error={error}
+      pausada={campaign?.estado === "pausada"}
+      done={done}
+      nombreListo={(form.nombre || form.correo).split("@")[0].split(" ")[0]}
+    />
   );
 
   if (landing?.titulo) {
     return (
-      <div className="public with-landing">
+      <div className="public with-landing" style={fondoPagina(landing) ? { background: fondoPagina(landing) } : undefined}>
         <div className="public-wrap">
           <Landing landing={landing} person={person} whatsapp={profile.whatsapp}>
             {formulario}
