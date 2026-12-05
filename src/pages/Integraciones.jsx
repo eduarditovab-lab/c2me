@@ -1,9 +1,28 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useI18n } from "../i18n";
+import { useStore } from "../store";
 import { LogoApp, REDES } from "../lib/aplicaciones";
 
 export default function Integraciones() {
   const { t } = useI18n();
+  const { user, updateProfile } = useStore();
+  const [form, setForm] = useState({
+    facebook: user.facebook || "",
+    instagram: user.instagram || "",
+    tiktok: user.tiktok || "",
+  });
+  const [aviso, setAviso] = useState("");
+
+  const guardar = async (event) => {
+    event.preventDefault();
+    const result = await updateProfile({
+      facebook: form.facebook.trim(),
+      instagram: form.instagram.trim(),
+      tiktok: form.tiktok.trim(),
+    });
+    setAviso(result.ok ? "Listo. Esos iconos salen en tus landings." : "No se pudo guardar.");
+  };
 
   return (
     <div className="page">
@@ -14,23 +33,28 @@ export default function Integraciones() {
         </div>
       </header>
       <section className="panel stack">
-        <p className="muted">Pixel, Clarity y Brevo están en una sola pantalla. Aquí no se envía correo.</p>
-        <Link to="/app/seguimiento" className="btn line">Pixels, Clarity y Brevo</Link>
+        <p className="muted">Pixel y Brevo están en una sola pantalla. El código queda en el head de la landing.</p>
+        <Link to="/app/seguimiento" className="btn line">Pixels y Brevo</Link>
       </section>
-      <section className="sheet lined">
+      <form className="panel stack" onSubmit={guardar}>
+        <h2>Iconos en la landing</h2>
+        <p className="muted">Si dejas el enlace, el icono aparece en la página pública.</p>
         {REDES.map((app) => (
-          <div key={app.id} className="sheet-row pair">
+          <label className="field" key={app.id}>
             <span className="app-line">
               <LogoApp id={app.id} />
-              <span>
-                <strong>{app.nombre}</strong>
-                <small>{app.texto}</small>
-              </span>
+              <strong>{app.nombre}</strong>
             </span>
-            <em className="pendiente">Falta conectar</em>
-          </div>
+            <input
+              value={form[app.id]}
+              onChange={(event) => setForm({ ...form, [app.id]: event.target.value })}
+              placeholder={`https://${app.id}.com/tu-perfil`}
+            />
+          </label>
         ))}
-      </section>
+        {aviso && <p className="muted">{aviso}</p>}
+        <button className="btn primary" type="submit">Guardar redes</button>
+      </form>
     </div>
   );
 }

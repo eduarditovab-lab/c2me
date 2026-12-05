@@ -5,6 +5,7 @@ import { demoDaysLeft, useStore } from "./store";
 import { Icon, Mark } from "./icons";
 import { useTema } from "./tema";
 import { useI18n } from "./i18n";
+import { AjustesCuenta, MenuCuenta } from "./pages/Cuenta";
 
 const TABS = [
   { to: "/app", key: "tablero", icon: "chart", end: true },
@@ -13,18 +14,32 @@ const TABS = [
   { to: "/app/mas", key: "cuenta", icon: "more" },
 ];
 
+const TABS_ADMIN = [
+  { to: "/app", key: "tablero", icon: "chart", end: true },
+  { to: "/app/usuarios", key: "cuentas", icon: "users" },
+  { to: "/app/academia", key: "educacion", icon: "academy" },
+  { to: "/app/mas", key: "cuenta", icon: "more" },
+];
+
+const ADMIN = [
+  { to: "/app", key: "tablero", icon: "chart", end: true },
+  { to: "/app/usuarios", key: "cuentas", icon: "users" },
+  { to: "/app/academia", key: "educacion", icon: "academy" },
+  { to: "/app/avisos", key: "avisos", icon: "bell" },
+  { to: "/app/comentarios", key: "comentarios", icon: "chat" },
+];
+
 const MODULES = [
   { to: "/app", key: "tablero", icon: "chart", end: true },
   { to: "/app/chat", key: "chat", icon: "sparkle" },
   { to: "/app/campanas", key: "sitios", icon: "megaphone" },
   { to: "/app/leads", key: "contactos", icon: "users" },
   { to: "/app/academia", key: "educacion", icon: "academy" },
-  { to: "/app/liderazgo", key: "liderazgo", icon: "star" },
-  { to: "/app/encuestas", key: "encuestas", icon: "file" },
   { to: "/app/seguimiento", key: "seguimiento", icon: "link" },
   { to: "/app/contacto", key: "contacto", icon: "chat" },
   { to: "/app/recomienda", key: "recomienda", icon: "userplus" },
   { to: "/app/avisos", key: "avisos", icon: "bell" },
+  { to: "/app/pagos", key: "pagos", icon: "card" },
   { to: "/app/reportes", key: "informes", icon: "chart" },
   { to: "/app/datos", key: "datos", icon: "settings" },
 ];
@@ -36,26 +51,22 @@ const TOOLS = [
   { to: "/app/automatizacion", key: "automatizacion", icon: "flow" },
   { to: "/app/suscripciones", key: "suscripciones", icon: "repeat" },
   { to: "/app/multimedia", key: "multimedia", icon: "image" },
-];
-
-const PRONTO = [
   { to: "/app/conversaciones", key: "conversaciones", icon: "chat" },
-  { to: "/app/pagos", key: "pagos", icon: "card" },
-  { to: "/app/reputacion", key: "reputacion", icon: "star" },
   { to: "/app/integraciones", key: "marketing", icon: "link" },
+  { to: "/app/reputacion", key: "reputacion", icon: "star" },
 ];
 
 export function menuGroups(user) {
-  const cuenta = [{ to: "/app/mas", key: "cuenta", icon: "more" }];
   if (user?.rol === "admin") {
-    cuenta.unshift({ to: "/app/comentarios", key: "comentarios", icon: "chat" });
-    cuenta.unshift({ to: "/app/documentos", key: "documentos", icon: "file" });
-    cuenta.unshift({ to: "/app/usuarios", key: "cuentas", icon: "users" });
+    return [
+      { label: "plataforma", items: ADMIN },
+      { label: "tuCuenta", items: [{ to: "/app/mas", key: "cuenta", icon: "more" }] },
+    ];
   }
+  const cuenta = [{ to: "/app/mas", key: "cuenta", icon: "more" }];
   return [
     { label: "plataforma", items: MODULES },
     { label: "herramientas", items: TOOLS },
-    { label: "pronto", items: PRONTO, plegable: true },
     { label: "tuCuenta", items: cuenta },
   ];
 }
@@ -84,8 +95,9 @@ export default function Shell({ children }) {
   const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const [avisos, setAvisos] = useState(0);
+  const [menuCuenta, setMenuCuenta] = useState(null);
+  const [ajustes, setAjustes] = useState("");
   const location = useLocation();
-  const [pronto, setPronto] = useState(() => PRONTO.some((item) => location.pathname.startsWith(item.to)));
   const fresh = leadsFor(user).filter((lead) => lead.estado === "nuevo").length;
   useEffect(() => {
     supabase
@@ -94,12 +106,22 @@ export default function Shell({ children }) {
       .eq("activa", true)
       .then(({ count }) => setAvisos(count || 0));
   }, []);
+  useEffect(() => {
+    const abrir = (event) => setMenuCuenta(event.detail?.rect || { left: 16, top: window.innerHeight - 64, width: 240 });
+    window.addEventListener("c2m-cuenta", abrir);
+    return () => window.removeEventListener("c2m-cuenta", abrir);
+  }, []);
   const days = demoDaysLeft(user);
   const groups = menuGroups(user);
+  const tabs = user.rol === "admin" ? TABS_ADMIN : TABS;
   const closeMenu = () => setMenuOpen(false);
+  const abrirCuenta = (event) => {
+    closeMenu();
+    setMenuCuenta(event.currentTarget.getBoundingClientRect());
+  };
 
   return (
-    <div className="shell" data-tema={resuelto}>
+    <div className={location.pathname.startsWith("/app/chat") ? "shell shell-chat" : "shell"} data-tema={resuelto}>
       {menuOpen && <button type="button" className="scrim" aria-label={t("cerrarMenu")} onClick={closeMenu} />}
       <aside className={menuOpen ? "side open" : "side"}>
         <div className="side-brand">
@@ -109,38 +131,33 @@ export default function Shell({ children }) {
         <nav className="side-nav">
           {groups.map((group) => (
             <div key={group.label}>
-              {group.plegable ? (
-                <button
-                  type="button"
-                  className="side-label side-fold"
-                  aria-expanded={pronto}
-                  onClick={() => setPronto((valor) => !valor)}
-                >
-                  {t(group.label)}
-                  <Icon name="forward" size={12} />
-                </button>
-              ) : (
-                <p className="side-label">{t(group.label)}</p>
-              )}
-              {(!group.plegable || pronto) && group.items.map((item) => (
-                <NavLink key={item.to} to={item.to} end={item.end} className="side-link" onClick={closeMenu}>
-                  <Icon name={item.icon} />
-                  <span>{t(item.key)}</span>
-                  {item.to === "/app/leads" && fresh > 0 && <em className="count">{fresh}</em>}
-                  {item.to === "/app/avisos" && avisos > 0 && <em className="count">{avisos}</em>}
-                </NavLink>
+              <p className="side-label">{t(group.label)}</p>
+              {group.items.map((item) => (
+                item.to === "/app/mas" ? (
+                  <button key={item.to} type="button" className="side-link" onClick={abrirCuenta}>
+                    <Icon name={item.icon} />
+                    <span>{t(item.key)}</span>
+                  </button>
+                ) : (
+                  <NavLink key={item.to} to={item.to} end={item.end} className="side-link" onClick={closeMenu}>
+                    <Icon name={item.icon} />
+                    <span>{t(item.key)}</span>
+                    {item.to === "/app/leads" && fresh > 0 && <em className="count">{fresh}</em>}
+                    {item.to === "/app/avisos" && avisos > 0 && <em className="count">{avisos}</em>}
+                  </NavLink>
+                )
               ))}
             </div>
           ))}
         </nav>
-        <NavLink to="/app/mas" className="side-user" onClick={closeMenu}>
-          {user.fotoUrl ? <img className="who" src={user.fotoUrl} alt="" /> : null}
+        <button type="button" className="side-user" onClick={abrirCuenta}>
+          {user.fotoUrl ? <img className="who" src={user.fotoUrl} alt="" /> : <span className="who cuenta-inicial">{String(user.nombre || "?").trim().charAt(0).toUpperCase()}</span>}
           <span className="side-user-copy">
             <strong>{user.nombre}</strong>
             <small>{cuenta(user, days, t)}</small>
           </span>
           <Icon name="forward" size={16} />
-        </NavLink>
+        </button>
       </aside>
 
       <div className="stage">
@@ -159,14 +176,23 @@ export default function Shell({ children }) {
         </header>
         <main className="content">{children}</main>
         <nav className="tabbar">
-          {TABS.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.end} className="tab" onClick={closeMenu}>
-              <span className="tab-icon">
-                <Icon name={item.icon} size={22} />
-                {item.to === "/app/leads" && fresh > 0 && <i className="dot" />}
-              </span>
-              <span>{t(item.key)}</span>
-            </NavLink>
+          {tabs.map((item) => (
+            item.to === "/app/mas" ? (
+              <button key={item.to} type="button" className="tab" onClick={abrirCuenta}>
+                <span className="tab-icon">
+                  <Icon name={item.icon} size={22} />
+                </span>
+                <span>{t(item.key)}</span>
+              </button>
+            ) : (
+              <NavLink key={item.to} to={item.to} end={item.end} className="tab" onClick={closeMenu}>
+                <span className="tab-icon">
+                  <Icon name={item.icon} size={22} />
+                  {item.to === "/app/leads" && fresh > 0 && <i className="dot" />}
+                </span>
+                <span>{t(item.key)}</span>
+              </NavLink>
+            )
           ))}
           <button type="button" className="tab" onClick={() => setMenuOpen(true)}>
             <span className="tab-icon">
@@ -176,6 +202,18 @@ export default function Shell({ children }) {
           </button>
         </nav>
       </div>
+      {menuCuenta && (
+        <MenuCuenta
+          ancla={menuCuenta}
+          avisos={avisos}
+          onClose={() => setMenuCuenta(null)}
+          onAjustes={(seccion) => {
+            setMenuCuenta(null);
+            setAjustes(seccion);
+          }}
+        />
+      )}
+      {ajustes && <AjustesCuenta seccion={ajustes} onClose={() => setAjustes("")} />}
     </div>
   );
 }

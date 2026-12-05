@@ -4,6 +4,7 @@ import { supabase } from "../lib/supabase";
 import { useStore } from "../store";
 import { useI18n } from "../i18n";
 import { Back } from "../shell";
+import { formatoTokens, saldoTokens } from "../lib/planes";
 
 const PLANES = ["Contact2me Demo", "Contact2me Basic", "Contact2me Pro", "Contact2me Premium", "Equipo"];
 const ORDEN_ROL = { cliente: 0, soporte: 1, admin: 2 };
@@ -22,6 +23,54 @@ const VACIO = {
   membresia: "Contact2me Demo",
   codigo: "",
 };
+
+export function planCorto(membresia) {
+  return String(membresia || "Sin plan").replace("Contact2me ", "");
+}
+
+export function TokensDe({ person, campaigns }) {
+  const { gastado, queda } = saldoTokens(person, campaigns);
+  return (
+    <p className="muted">
+      {formatoTokens(gastado)} gastados
+      {queda == null ? " · sin tope" : ` · ${formatoTokens(queda)} restantes`}
+    </p>
+  );
+}
+
+export function LandingsDeUsuario({ personId, campaigns }) {
+  const [abierto, setAbierto] = useState(false);
+  const lista = campaigns.filter((item) => item.userId === personId);
+  const conPagina = lista.filter((item) => item.landing?.titulo).length;
+  return (
+    <div className="admin-landings">
+      <button type="button" className="btn line slim" onClick={() => setAbierto((valor) => !valor)}>
+        {conPagina} {conPagina === 1 ? "landing" : "landings"}
+      </button>
+      {abierto && (
+        lista.length === 0 ? (
+          <p className="muted">Esta cuenta todavía no tiene landings.</p>
+        ) : (
+          <div className="stack tight">
+            {lista.map((item) => (
+              <div className="admin-landing" key={item.id}>
+                <span>
+                  <strong>{item.nombre}</strong>
+                  <small>
+                    {item.landing?.titulo ? (item.estado === "pausada" ? "Pausada" : "Activa") : "Sin página"}
+                  </small>
+                </span>
+                {item.slug && item.landing?.titulo && (
+                  <a className="btn ghost slim" href={`/c/${item.slug}`} target="_blank" rel="noreferrer">Abrir</a>
+                )}
+              </div>
+            ))}
+          </div>
+        )
+      )}
+    </div>
+  );
+}
 
 export default function Users() {
   const { user, db, reload } = useStore();
@@ -175,10 +224,10 @@ export default function Users() {
               <div className="panel-head">
                 <div>
                   <strong>{person.nombre}{propia ? " (tú)" : ""}</strong>
-                  <p className="muted">
-                    @{person.username} · Sitios {db.campaigns.filter((item) => item.userId === person.id).length} · Contactos {db.leads.filter((item) => item.userId === person.id).length}
-                  </p>
+                  <p className="muted">@{person.username} · {planCorto(person.membresia)}</p>
+                  <TokensDe person={person} campaigns={db.campaigns} />
                 </div>
+                <LandingsDeUsuario personId={person.id} campaigns={db.campaigns} />
                 <button
                   type="button"
                   className={activa ? "btn slim line" : "btn slim ghost"}

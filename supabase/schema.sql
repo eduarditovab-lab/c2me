@@ -630,7 +630,7 @@ create table if not exists public.ajustes (
 );
 
 insert into public.ajustes (clave, valor)
-values ('video_inicio', ''), ('nla_url', '')
+values ('video_inicio', 'https://www.youtube.com/watch?v=rryQmSdWW6g'), ('nla_url', '')
 on conflict (clave) do nothing;
 
 create table if not exists public.cursos (

@@ -40,7 +40,6 @@ export default function LeadDetail() {
   const pais = paisDeTelefono(lead.telefono, dueno?.zonaHoraria || user.zonaHoraria);
   const phone = numeroWhatsapp(lead.telefono, pais.codigo);
   const editable = user.rol === "admin" || lead.userId === user.id;
-  const respuestas = Object.entries(lead.respuestas || {});
 
   const guardarMonto = async () => {
     const { ok } = await updateLead(lead.id, { monto });
@@ -70,6 +69,12 @@ export default function LeadDetail() {
             {pais.codigo && <span className="muted"> · {pais.nombre}{pais.supuesto ? " (por la zona de la cuenta)" : ""}</span>}
           </p>
           <p>
+            <span className="muted">Origen</span>
+            <br />
+            {lead.campaignId || lead.respuestas?.origen === "landing" ? "De landing" : "Contacto"}
+            {campaign?.nombre ? ` · ${campaign.nombre}` : ""}
+          </p>
+          <p>
             <span className="muted">Llegó el</span>
             <br />
             {new Date(lead.fecha).toLocaleString("es-CR")}
@@ -93,21 +98,6 @@ export default function LeadDetail() {
           Escribir por WhatsApp
         </a>
       </section>
-
-      {respuestas.length > 0 && (
-        <section className="panel stack">
-          <h2>Respuestas de la encuesta</h2>
-          <div className="detail-facts">
-            {respuestas.map(([pregunta, respuesta]) => (
-              <p key={pregunta}>
-                <span className="muted">{pregunta}</span>
-                <br />
-                {String(respuesta)}
-              </p>
-            ))}
-          </div>
-        </section>
-      )}
 
       {lead.estado === "cerrado" && editable && (
         <section className="panel stack">

@@ -50,7 +50,7 @@ export default function Login() {
             y dale seguimiento hasta el cierre.
           </p>
           <ul>
-            <li>Sitios con encuesta</li>
+            <li>Campañas públicas</li>
             <li>Contactos e informes</li>
             <li>Cursos según tu plan</li>
           </ul>

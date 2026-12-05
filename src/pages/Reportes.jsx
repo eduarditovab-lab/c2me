@@ -4,6 +4,7 @@ import { useStore } from "../store";
 import { useI18n } from "../i18n";
 import { moneda } from "../lib/moneda";
 import { Referidos } from "./Pantallas";
+import Linea, { serieDe } from "../lib/Linea";
 
 const STATES = [
   { id: "nuevo", label: "Nuevos" },
@@ -53,7 +54,7 @@ export default function Reportes() {
           <h1>{t("informes")}</h1>
           <p className="muted">{user.rol === "admin" ? t("todasCuentas") : t("tuActividad")}</p>
         </div>
-        <Link to="/app/campanas" className="btn ghost slim">Ver sitios</Link>
+        <Link to="/app/campanas" className="btn ghost slim">Ver campañas</Link>
       </header>
 
       <section className="dash-top">
@@ -73,6 +74,8 @@ export default function Reportes() {
           <small>{best && best.contactos > 0 ? best.nombre : "Sin campañas con contactos"}</small>
         </article>
       </section>
+
+      <Linea puntos={serieDe(leads, 30)} titulo="Contactos por día" />
 
       <section className="panel stack tight">
         <h2>Por estado</h2>

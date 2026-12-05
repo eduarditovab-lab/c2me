@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useParams } from "react-router-dom";
 import { useStore } from "./store";
 import { IdiomaProvider, useI18n } from "./i18n";
 import Shell from "./shell";
@@ -7,7 +7,6 @@ import Login from "./pages/Login";
 
 const Home = lazy(() => import("./pages/Home"));
 const Campaigns = lazy(() => import("./pages/Campaigns"));
-const CampaignForm = lazy(() => import("./pages/CampaignForm"));
 const Leads = lazy(() => import("./pages/Leads"));
 const LeadDetail = lazy(() => import("./pages/LeadDetail"));
 const CardEditor = lazy(() => import("./pages/CardEditor"));
@@ -28,14 +27,17 @@ const Automatizacion = lazy(() => import("./pages/Automatizacion"));
 const Medios = lazy(() => import("./pages/Medios"));
 const Launchpad = lazy(() => import("./pages/Launchpad"));
 const Notificaciones = lazy(() => import("./pages/Notificaciones"));
-const Documentos = lazy(() => import("./pages/Documentos"));
 const Liderazgo = lazy(() => import("./pages/Liderazgo"));
 const pantalla = (nombre) => lazy(() => import("./pages/Pantallas").then((modulo) => ({ default: modulo[nombre] })));
-const Encuestas = pantalla("Encuestas");
 const Seguimiento = pantalla("Seguimiento");
 const Contacto = pantalla("Contacto");
 const Recomienda = pantalla("Recomienda");
 const Comentarios = pantalla("Comentarios");
+
+function CampanaAlChat() {
+  const { id } = useParams();
+  return <Navigate to={`/app/chat?campana=${id || ""}`} replace />;
+}
 
 function Cargando() {
   const { t } = useI18n();
@@ -96,22 +98,8 @@ export default function App() {
           </Private>
         }
       />
-      <Route
-        path="/app/campanas/nueva"
-        element={
-          <Private>
-            <CampaignForm />
-          </Private>
-        }
-      />
-      <Route
-        path="/app/campanas/:id"
-        element={
-          <Private>
-            <CampaignForm />
-          </Private>
-        }
-      />
+      <Route path="/app/campanas/nueva" element={<Navigate to="/app/chat?nueva=1" replace />} />
+      <Route path="/app/campanas/:id" element={<Private><CampanaAlChat /></Private>} />
       <Route
         path="/app/leads"
         element={
@@ -195,9 +183,9 @@ export default function App() {
         }
       />
       <Route path="/app/avisos" element={<Private><Notificaciones /></Private>} />
-      <Route path="/app/documentos" element={<Private><Documentos /></Private>} />
+      <Route path="/app/documentos" element={<Navigate to="/app" replace />} />
       <Route path="/app/liderazgo" element={<Private><Liderazgo /></Private>} />
-      <Route path="/app/encuestas" element={<Private><Encuestas /></Private>} />
+      <Route path="/app/encuestas" element={<Navigate to="/app" replace />} />
       <Route path="/app/seguimiento" element={<Private><Seguimiento /></Private>} />
       <Route path="/app/pixels" element={<Navigate to="/app/seguimiento" replace />} />
       <Route path="/app/clarity" element={<Navigate to="/app/seguimiento" replace />} />

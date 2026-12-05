@@ -1,5 +1,3 @@
-const MODEL = "gemini-3.5-flash-lite";
-
 function bytesDe(base64) {
   const bin = atob(base64);
   const bytes = new Uint8Array(bin.length);
@@ -19,23 +17,23 @@ async function sesionValida(env, token) {
 }
 
 async function responderChat(body, env, token) {
-  if (!env.GEMINI_API_KEY) {
-    return { status: 500, payload: { error: "Falta la llave de Gemini." } };
+  if (!env.OPENAI_API_KEY) {
+    return { status: 500, payload: { error: "Falta la llave de la IA." } };
   }
   if (!(await sesionValida(env, token))) {
     return { status: 401, payload: { error: "Tu sesión venció. Entra otra vez." } };
   }
 
   const messages = Array.isArray(body.messages) ? body.messages.slice(-12) : [];
-  const contents = messages
+  const chat = messages
     .filter((item) => item && (item.role === "user" || item.role === "model") && String(item.text || "").trim())
     .map((item) => ({
-      role: item.role,
-      parts: [{ text: String(item.text).slice(0, 1500) }],
+      role: item.role === "model" ? "assistant" : "user",
+      content: String(item.text).slice(0, 1500),
     }));
 
-  while (contents.length && contents[0].role !== "user") contents.shift();
-  if (!contents.length) {
+  while (chat.length && chat[0].role !== "user") chat.shift();
+  if (!chat.length) {
     return { status: 400, payload: { error: "Escribe una pregunta." } };
   }
 
@@ -46,42 +44,63 @@ async function responderChat(body, env, token) {
     "No inventes cifras. Si un dato no viene en el contexto, di que no lo tienes.",
     "Si preguntan la fecha de un contacto, usa la fecha de la lista. Es el día en que dejó sus datos. No digas que te falta si está escrita.",
     "Una cuenta Demo o Pro solo tiene sus contactos. No hables de contactos de otra cuenta.",
-    "No menciones que usas Gemini ni hables de llaves o de servidores.",
-    "Puedes explicar Sitios, Contactos, Clientes Potenciales, Informes, Marketing y Educación.",
+    "No menciones el modelo ni hables de llaves o de servidores.",
+    "Puedes explicar Campañas, Contactos, Clientes Potenciales, Informes, Marketing y Educación.",
     context ? `Datos actuales del panel:\n${context}` : "",
   ]
     .filter(Boolean)
     .join("\n");
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": env.GEMINI_API_KEY,
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: system }] },
-        contents,
-        generationConfig: { temperature: 0.4, maxOutputTokens: 800 },
-      }),
-    }
-  );
+  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model: env.OPENAI_MODEL || "gpt-4o-mini",
+      temperature: 0.4,
+      max_tokens: 800,
+      messages: [{ role: "system", content: system }, ...chat],
+    }),
+  });
 
   const payload = await response.json().catch(() => ({}));
-  const parts = payload.candidates?.[0]?.content?.parts || [];
-  const text = parts
-    .filter((part) => part.text && !part.thought)
-    .map((part) => part.text)
-    .join("")
-    .trim();
+  const text = String(payload.choices?.[0]?.message?.content || "").trim();
 
   if (!response.ok || !text) {
-    return { status: 502, payload: { error: "Gemini no respondió. Intenta otra vez en un momento." } };
+    return { status: 502, payload: { error: "La IA no respondió. Intenta otra vez en un momento." } };
   }
 
   return { status: 200, payload: { text } };
+}
+
+async function pedirTexto(env, system, userText, maxTokens) {
+  if (!env.OPENAI_API_KEY) throw new Error("sin clave");
+  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model: env.OPENAI_MODEL || "gpt-4o-mini",
+      temperature: 0.4,
+      max_tokens: maxTokens,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: userText },
+      ],
+    }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  const text = String(payload.choices?.[0]?.message?.content || "").trim();
+  if (!response.ok || !text) throw new Error(payload.error?.message || "vacio");
+  const uso = payload.usage || {};
+  const entrada = Number(uso.prompt_tokens || uso.input_tokens || 0);
+  const salida = Number(uso.completion_tokens || uso.output_tokens || 0);
+  const total = Number(uso.total_tokens || entrada + salida);
+  return { text, tokens: { entrada, salida, total } };
 }
 
 function limpiar(value, max) {
@@ -297,7 +316,7 @@ async function imagenParaLanding({ env, pedido, persona, titulo, userId, fotos, 
   }
 }
 
-export async function construirLanding({ pedido, persona, apiKey }) {
+export async function construirLanding({ pedido, persona, env }) {
   const system = [
     "Armas el texto de una landing en español para un negocio real.",
     "Usa solo lo que te contaron. Si no hay precio, fecha o garantía, no los inventes.",
@@ -310,41 +329,13 @@ export async function construirLanding({ pedido, persona, apiKey }) {
     "prueba (una frase real, o cadena vacía si no hay prueba), cta (máximo 26).",
   ].join(" ");
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: system }] },
-        contents: [
-          {
-            role: "user",
-            parts: [{ text: `Persona: ${limpiar(persona, 80) || "el negocio"}\nQué vende:\n${limpiar(pedido, 1500)}` }],
-          },
-        ],
-        generationConfig: { temperature: 0.6, maxOutputTokens: 2000 },
-      }),
-    }
+  const respuesta = await pedirTexto(
+    env,
+    system,
+    `Persona: ${limpiar(persona, 80) || "el negocio"}\nQué vende:\n${limpiar(pedido, 1500)}`,
+    2000
   );
-
-  const payload = await response.json().catch(() => ({}));
-  const parts = payload.candidates?.[0]?.content?.parts || [];
-  const text = parts
-    .filter((part) => part.text && !part.thought)
-    .map((part) => part.text)
-    .join("")
-    .trim();
-
-  if (!response.ok || !text) {
-    const reason = payload.error?.message || payload.candidates?.[0]?.finishReason || "sin texto";
-    throw new Error(String(reason).slice(0, 180));
-  }
-
-  const raw = leerJson(text);
+  const raw = leerJson(respuesta.text);
   const landing = {
     pedido: limpiar(pedido, 1500),
     kicker: limpiar(raw.kicker, 28),
@@ -359,12 +350,12 @@ export async function construirLanding({ pedido, persona, apiKey }) {
   if (!landing.titulo || landing.beneficios.length < 2) {
     throw new Error("incompleto");
   }
-  return landing;
+  return { landing, tokens: respuesta.tokens };
 }
 
 async function responderLanding(body, env, token) {
-  if (!env.GEMINI_API_KEY) {
-    return { status: 500, payload: { error: "Falta la llave de Gemini." } };
+  if (!env.OPENAI_API_KEY) {
+    return { status: 500, payload: { error: "Falta la llave de la IA." } };
   }
   const usuario = await usuarioActual(env, token);
   if (!usuario) {
@@ -382,27 +373,27 @@ async function responderLanding(body, env, token) {
   else if (usuario.rol === "admin" && UUID.test(String(body.userId || ""))) dueno = String(body.userId);
 
   try {
-    const landing = await construirLanding({
+    const armado = await construirLanding({
       pedido,
       persona: body.persona,
-      apiKey: env.GEMINI_API_KEY,
+      env,
     });
     const foto = await imagenParaLanding({
       env,
       pedido,
       persona: body.persona,
-      titulo: landing.titulo,
+      titulo: armado.landing.titulo,
       userId: dueno,
       fotos: body.fotos,
       campaignId: campana?.id || null,
     });
-    return { status: 200, payload: { landing: { ...landing, ...foto } } };
+    return { status: 200, payload: { tokens: armado.tokens, landing: { ...armado.landing, ...foto } } };
   } catch {
     return { status: 502, payload: { error: "No se pudo armar la página. Intenta de nuevo con un poco más de detalle." } };
   }
 }
 
-export async function construirFlujo({ pedido, apiKey }) {
+export async function construirFlujo({ pedido, env }) {
   const system = [
     "Conviertes un pedido en una automatización corta para un panel de contactos.",
     "Devuelve solo JSON con nombre (máximo 48 caracteres) y pasos (de 1 a 4).",
@@ -412,29 +403,8 @@ export async function construirFlujo({ pedido, apiKey }) {
     "Español, sin emojis.",
   ].join(" ");
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: system }] },
-        contents: [{ role: "user", parts: [{ text: limpiar(pedido, 800) }] }],
-        generationConfig: { temperature: 0.4, maxOutputTokens: 800 },
-      }),
-    }
-  );
-  const payload = await response.json().catch(() => ({}));
-  const text = (payload.candidates?.[0]?.content?.parts || [])
-    .filter((part) => part.text && !part.thought)
-    .map((part) => part.text)
-    .join("")
-    .trim();
-  if (!response.ok || !text) throw new Error("vacio");
-  const raw = leerJson(text);
+  const respuesta = await pedirTexto(env, system, limpiar(pedido, 800), 800);
+  const raw = leerJson(respuesta.text);
   const pasos = (Array.isArray(raw.pasos) ? raw.pasos : [])
     .slice(0, 4)
     .map((item) => ({ cuando: limpiar(item?.cuando, 120), entonces: limpiar(item?.entonces, 120) }))
@@ -445,8 +415,8 @@ export async function construirFlujo({ pedido, apiKey }) {
 }
 
 async function responderFlujo(body, env, token) {
-  if (!env.GEMINI_API_KEY) {
-    return { status: 500, payload: { error: "Falta la llave de Gemini." } };
+  if (!env.OPENAI_API_KEY) {
+    return { status: 500, payload: { error: "Falta la llave de la IA." } };
   }
   if (!(await sesionValida(env, token))) {
     return { status: 401, payload: { error: "Tu sesión venció. Entra otra vez." } };
@@ -456,7 +426,7 @@ async function responderFlujo(body, env, token) {
     return { status: 400, payload: { error: "Describe qué tiene que pasar." } };
   }
   try {
-    const flujo = await construirFlujo({ pedido, apiKey: env.GEMINI_API_KEY });
+    const flujo = await construirFlujo({ pedido, env });
     return { status: 200, payload: { flujo } };
   } catch {
     return { status: 502, payload: { error: "No se pudo armar la regla. Intenta de nuevo." } };

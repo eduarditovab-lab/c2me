@@ -45,11 +45,11 @@ export default function Leads() {
 
   const descargar = () => {
     const celda = (valor) => `"${String(valor || "").replace(/"/g, '""')}"`;
-    const lineas = [["nombre", "correo", "telefono", "pais", "estado", "campana", "fecha", "encuesta"].join(",")];
+    const lineas = [["nombre", "correo", "telefono", "pais", "estado", "origen", "campana", "fecha"].join(",")];
     visible.forEach((lead) => {
       const campana = db.campaigns.find((item) => item.id === lead.campaignId)?.nombre || "";
-      const encuesta = Object.entries(lead.respuestas || {}).map(([pregunta, respuesta]) => `${pregunta}: ${respuesta}`).join(" | ");
-      lineas.push([lead.nombre, lead.correo, lead.telefono, paisDe(lead), lead.estado, campana, lead.fecha, encuesta].map(celda).join(","));
+      const origen = lead.campaignId || lead.respuestas?.origen === "landing" ? "De landing" : "";
+      lineas.push([lead.nombre, lead.correo, lead.telefono, paisDe(lead), lead.estado, origen, campana, lead.fecha].map(celda).join(","));
     });
     const blob = new Blob([lineas.join("\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -160,11 +160,11 @@ export default function Leads() {
           <h2>{leads.length === 0 ? "Todavía no hay contactos" : "Nada con este filtro"}</h2>
           <p className="muted">
             {leads.length === 0
-              ? "Comparte el enlace de un sitio para que dejen sus datos."
+              ? "Comparte el enlace de una campaña para que dejen sus datos."
               : "Prueba otro filtro o borra la búsqueda."}
           </p>
           {leads.length === 0 ? (
-            <Link to="/app/campanas" className="btn primary slim">Ir a sitios</Link>
+            <Link to="/app/campanas" className="btn primary slim">Ir a campañas</Link>
           ) : (
             <button type="button" className="btn line slim" onClick={limpiar}>
               Ver todos
@@ -184,7 +184,12 @@ export default function Leads() {
             <Link key={lead.id} to={`/app/leads/${lead.id}`} className="sheet-row cols-5">
               <span>
                 <strong>{lead.nombre}</strong>
-                <small>{paisDe(lead) || db.campaigns.find((item) => item.id === lead.campaignId)?.nombre || ""}</small>
+                <small>
+                  {lead.campaignId || lead.respuestas?.origen === "landing" ? "De landing" : "Contacto"}
+                  {db.campaigns.find((item) => item.id === lead.campaignId)?.nombre
+                    ? ` · ${db.campaigns.find((item) => item.id === lead.campaignId).nombre}`
+                    : ""}
+                </small>
               </span>
               <span data-label="Teléfono">{lead.telefono || "—"}</span>
               <span data-label="Correo">{lead.correo || "—"}</span>
